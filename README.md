@@ -89,7 +89,7 @@ This builds the training set, prints per-fold ROC AUC and classification reports
 
 ## Results
 
-Cross-validation prints per-fold and mean ROC AUC when you run `main.py`. Add your numbers here once you have them:
+Cross-validation prints per-fold and mean ROC AUC when you run `main.py`:
 
 | Metric | Value |
 |---|---|
@@ -107,8 +107,3 @@ Cross-validation prints per-fold and mean ROC AUC when you run `main.py`. Add yo
 
 - Predictions are one day ahead and rely on the quality and density of nearby weather stations.
 - Candidate pixels are limited to a 2 km buffer around the current perimeter, so spread beyond that distance in a single day cannot be predicted.
-- This is a research/educational project and should not be used for emergency decision-making.
-
-## License
-
-No license specified yet. Consider adding one (for example MIT) if you want others to reuse the code.
