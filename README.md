@@ -5,11 +5,13 @@ An XGBoost-based machine learning program that predicts where a San Diego County
 ## How It Works
 
 1. **Load data.** Daily fire perimeters for San Diego (GeoPackage), weather station locations, and daily weather observations.
-2. **Build pixel training data.** For each fire and each consecutive pair of days (day *n* → day *n+1*), a grid of candidate points is laid over the day-*n* perimeter plus a 2 km buffer, at 250 m spacing. Each point is labeled `burned = 1` if it falls inside the day-*n+1* perimeter, otherwise `0`.
+2. **Build pixel training data.** For each fire and each consecutive pair of days (day *n* → day *n+1*), a grid of candidate points is laid over the 2 km buffer around the day-*n* perimeter at 250 m spacing, excluding pixels already inside the perimeter. Each point is labeled `burned = 1` if it falls inside the day-*n+1* perimeter, otherwise `0`.
 3. **Attach weather.** Each pixel is converted to lat/lon and assigned temperature, humidity, wind speed, and wind direction (as u/v components) from the nearest weather stations using inverse distance weighting (IDW).
 4. **Add fire-history features.** Previous-day growth, previous-day wind speed, and cumulative burned area before the predicted day.
-5. **Train and evaluate.** An XGBoost classifier is cross-validated with `GroupKFold` (grouped by fire, so no fire appears in both the train and test splits), then retrained on all data for the final model.
-6. **Inspect feature importance** to see which factors drive predicted spread.
+5. **Check data quality.** Row counts, missing values, duplicate pixels, and class balance are reported before training.
+6. **Train and evaluate.** An XGBoost classifier is cross-validated with `GroupKFold` (grouped by fire, so no fire appears in both the train and test splits) and compared against a distance-only baseline, then retrained on all data for the final model.
+7. **Inspect feature importance** to see which factors drive predicted spread.
+8. **Render a pixel map** of out-of-fold predicted probabilities for an example fire-day, with the current and actual next-day perimeters outlined.
 
 ## Features Used
 
@@ -28,17 +30,19 @@ An XGBoost-based machine learning program that predicts where a San Diego County
 
 - **Algorithm:** `xgboost.XGBClassifier`
 - **Hyperparameters:** `n_estimators=300`, `max_depth=6`, `learning_rate=0.05`, `random_state=1`
-- **Class imbalance:** most pixels do not burn, so `scale_pos_weight` is set to the negative/positive ratio of the training labels
-- **Validation:** 5-fold `GroupKFold` by `fire_id`, reporting ROC AUC and a classification report per fold
+- **Class imbalance:** most pixels do not burn, so `scale_pos_weight` is set to the negative/positive ratio of the training labels in each fold
+- **Validation:** 5-fold `GroupKFold` by `fire_id`, reporting ROC AUC, PR AUC, a classification report per fold, and a distance-only baseline for comparison
 
 ## Project Structure
 
 ```
 San_Diego_Wildfire_Predictor/
-├── main.py          # Entry point: runs the full pipeline end to end
-├── data_prep.py     # Candidate pixel generation, labeling, and fire-history features
-├── model.py         # XGBoost training, cross-validation, and feature importance
-├── weather.py       # Weather station KD-tree and IDW interpolation helpers imported by main.py
+├── main.py            # Entry point: runs the full pipeline end to end
+├── data_prep.py       # Candidate pixel generation, labeling, fire-history features, data checks
+├── model.py           # XGBoost training, cross-validation, and feature importance
+├── weather.py         # Weather station KD-tree and IDW interpolation helpers
+├── maps.py            # Predicted probability map for a fire-day
+├── requirements.txt   # Python dependencies
 └── California_Historic_Fire_Perimeters_*.csv   # Historic California fire perimeter data
 ```
 
@@ -48,13 +52,14 @@ San_Diego_Wildfire_Predictor/
 - `pandas`
 - `numpy`
 - `geopandas`
-- `shapely`
+- `shapely` (2.0 or newer)
 - `scikit-learn`
 - `xgboost`
 - `scipy` (for the station KD-tree)
+- `matplotlib`
 
 ```bash
-pip install pandas numpy geopandas shapely scikit-learn xgboost scipy
+pip install -r requirements.txt
 ```
 
 ## Data
@@ -71,39 +76,37 @@ The repository includes the **California Historic Fire Perimeters** dataset (CAL
 
 ## Usage
 
-1. Update the file paths near the top of `main.py` to point at your data:
+Run the pipeline, pointing it at your data files:
 
-   ```python
-   sd_daily = gpd.read_file(r'C:\path\to\your\filtered_san_diego_daily.gpkg')
-   weather_stations = pd.read_csv(r'C:\path\to\weather_stations.csv')
-   weather_data = pd.read_csv(r'C:\path\to\weather_data.csv')
-   ```
+```bash
+python main.py --fires data/filtered_san_diego_daily.gpkg \
+               --stations data/weather_stations.csv \
+               --weather data/weather_data.csv
+```
 
-2. Run the pipeline:
+Optional arguments: `--fire-id-col` (default `id_left`), `--out-dir` (default `outputs`), and `--n-splits` (default `5`).
 
-   ```bash
-   python main.py
-   ```
+This builds the training set, prints a data quality report, prints per-fold metrics, trains the final model, and saves the following to the output folder:
 
-This builds the training set, prints per-fold ROC AUC and classification reports, trains the final model, and prints a feature importance table.
+| File | Contents |
+|---|---|
+| `fold_scores.csv` | ROC AUC for each cross-validation fold |
+| `feature_importance.csv` | Feature importance from the final model |
+| `wildfire_model.json` | The trained XGBoost model |
+| `example_map.png` | Predicted next-day spread map for an example fire-day |
 
 ## Results
 
-Cross-validation prints per-fold and mean ROC AUC when you run `main.py`:
+| Metric | Model | Distance-only baseline |
+|---|---|---|
+| Mean ROC AUC (5-fold, grouped by fire) | _TBD_ | _TBD_ |
+| Mean PR AUC (5-fold, grouped by fire) | _TBD_ | _TBD_ |
 
-| Metric | Value |
-|---|---|
-| Mean ROC AUC (5-fold, grouped by fire) | _TBD_ |
-| Top features | _TBD_ |
+Top features: _TBD_
+
+![Example prediction map](outputs/example_map.png)
 
 ## Roadmap
 
 - Add terrain features (altitude/elevation, slope, aspect)
 - Add nearby fuel and vegetation data
-- Render predicted probabilities as a day-by-day pixel map
-- Add a `requirements.txt` and make data paths configurable via command-line arguments
-
-## Notes and Limitations
-
-- Predictions are one day ahead and rely on the quality and density of nearby weather stations.
-- Candidate pixels are limited to a 2 km buffer around the current perimeter, so spread beyond that distance in a single day cannot be predicted.
